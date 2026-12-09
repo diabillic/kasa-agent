@@ -4,9 +4,9 @@ import unittest
 from unittest import mock
 
 from kasa_agent import agent as agent_mod
-from kasa_agent.agent import Agent, span
+from kasa_agent.agent import Agent, short, span, summary
 from kasa_agent.config import Config, scan_hosts
-from kasa_agent.devices import Reading, _identity, norm_mac
+from kasa_agent.devices import Firmware, Reading, Update, _identity, newest, norm_mac, version_key
 from kasa_agent.state import State
 
 T0 = 1_800_000_000.0
@@ -24,6 +24,12 @@ class FakeNet:
         self.set(readings)
         self.scans = 0
         self.probes = 0
+        self.fw = {}  # mac -> Firmware
+        self.fw_asked = []
+
+    def firmware(self, hosts):
+        self.fw_asked.append(sorted(hosts))
+        return [f for f in self.fw.values() if f.host in hosts]
 
     def set(self, readings):
         self.readings = {r.mac: r for r in readings}
@@ -262,7 +268,89 @@ class Bus(Base):
         self.assertFalse(os.path.exists(self.cfg.run_now_path))
 
 
+OLD = "1.0.11 Build 230908 Rel.160526"
+NEW = Update("1.1.2 Build 241220 Rel.165559", "2026-08-26", "Modifications and Bug Fixes:\nEnhanced device security and stability.")
+
+
+class FirmwareUpdates(Base):
+    def setUp(self):
+        super().setUp()
+        self.a = self.make([dev(1, "Porch"), dev(2, "Walkway"), dev(3, "Lamp", model="KP115"),
+                            dev(4, "", model="EP10", needs_login=True)])
+        self.a.check(T0)
+        self.outbox.sent.clear()
+
+    def fw(self, n, update, current=OLD):
+        r = self.net.readings[f"AA:BB:CC:DD:EE:{n:02X}"]
+        self.net.fw[r.mac] = Firmware(r.mac, r.host, current, update)
+
+    def test_updates_are_said_once_grouped_by_model_and_version(self):
+        self.fw(1, NEW)
+        self.fw(2, NEW)
+        self.fw(3, Update("1.1.1 Build 250908 Rel.112945", "2026-02-28", "1. Improved time sync.\n2. Stability."),
+                "1.0.21 Build 231129 Rel.171238")
+        self.a.check_firmware(T0 + MIN)
+        self.assertEqual(self.net.fw_asked, [["192.168.20.1", "192.168.20.2", "192.168.20.3"]])  # not the locked EP10
+        self.assertEqual(self.outbox.titles(), ["⬆️ Firmware updates for 3 Kasa devices"])
+        text = self.outbox.sent[0].markdown()
+        self.assertIn("**HS200: 1.0.11 → 1.1.2**", text)
+        self.assertIn("*Released 2026-08-26. Enhanced device security and stability*", text)
+        self.assertIn("• Porch\n• Walkway", text)
+        self.assertIn("**KP115: 1.0.21 → 1.1.1**", text)
+        self.assertIn("Improved time sync; Stability", text)
+        self.a.check_firmware(T0 + 25 * 3600)
+        self.assertEqual(len(self.outbox.sent), 1)
+
+    def test_a_newer_version_is_said_again_and_an_installed_one_clears(self):
+        self.fw(1, NEW)
+        self.a.check_firmware(T0 + MIN)
+        self.assertEqual(self.outbox.titles(), ["⬆️ Firmware update for Porch"])
+        self.fw(1, None, current=NEW.version)
+        self.a.check_firmware(T0 + 2 * MIN)
+        self.assertNotIn("update", self.a.devices["AA:BB:CC:DD:EE:01"])
+        self.fw(1, Update("1.1.3 Build 250101 Rel.1"), current=NEW.version)
+        self.a.check_firmware(T0 + 3 * MIN)
+        self.assertEqual(len(self.outbox.sent), 2)
+        self.assertIn("1.1.2 → 1.1.3", self.outbox.sent[1].markdown())
+
+    def test_checked_every_firmware_hours_after_the_first_scan(self):
+        self.a.tick(T0 + 1)
+        self.assertEqual(len(self.net.fw_asked), 1)
+        self.a.tick(T0 + 2 * 3600)
+        self.assertEqual(len(self.net.fw_asked), 1)
+        self.a.tick(T0 + 25 * 3600)
+        self.assertEqual(len(self.net.fw_asked), 2)
+        self.cfg.firmware_hours = 0
+        self.a.tick(T0 + 60 * 3600)
+        self.assertEqual(len(self.net.fw_asked), 2)
+
+    def test_offline_devices_are_not_asked(self):
+        self.net.set([r for r in self.net.readings.values() if not r.mac.endswith("01")])
+        self.a.check(T0 + MIN)
+        self.a.check_firmware(T0 + MIN)
+        self.assertNotIn("192.168.20.1", self.net.fw_asked[-1])
+
+    def test_bus_shows_firmware(self):
+        self.fw(1, NEW)
+        self.a.check_firmware(T0 + MIN)
+        with mock.patch.object(agent_mod.time, "time", return_value=T0 + MIN):
+            porch = next(d for d in self.a.device_list()["devices"] if d["alias"] == "Porch")
+        self.assertEqual((porch["firmware"], porch["firmware_update"]["version"]), ("1.0.11", "1.1.2"))
+
+
 class Helpers(unittest.TestCase):
+    def test_versions(self):
+        self.assertEqual(version_key(OLD), (1, 0, 11, 230908, 160526))
+        self.assertEqual(short(NEW.version), "1.1.2")
+        offers = [{"fwVer": "1.1.0 Build 1 Rel.1"}, {"fwVer": NEW.version, "fwReleaseDate": "2026-08-26"}, {"x": 1}]
+        self.assertEqual(newest(offers, OLD).version, NEW.version)
+        self.assertIsNone(newest(offers, NEW.version))
+        self.assertIsNone(newest([], OLD))
+
+    def test_summary(self):
+        self.assertEqual(summary("Modifications and Bug Fixes:\n1. A fix.\n2. Another."), "A fix; Another")
+        self.assertTrue(summary("x" * 300).endswith("…"))
+
     def test_span(self):
         self.assertEqual(span(42 * 60), "42 min")
         self.assertEqual(span(125 * 60), "2 h 5 min")

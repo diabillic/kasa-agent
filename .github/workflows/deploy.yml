@@ -58,6 +58,7 @@ jobs:
           OFFLINE_MINUTES: ${{ vars.OFFLINE_MINUTES }}
           SCAN_MINUTES: ${{ vars.SCAN_MINUTES }}
           FORGET_DAYS: ${{ vars.FORGET_DAYS }}
+          FIRMWARE_HOURS: ${{ vars.FIRMWARE_HOURS }}
           TIMEZONE: ${{ vars.TIMEZONE }}
           AGENT_BUS_PORT: ${{ vars.AGENT_BUS_PORT }}
           APPROVAL_MODE: ${{ vars.APPROVAL_MODE }}
@@ -73,7 +74,7 @@ jobs:
           mkdir -p stage/context
           cp -r kasa_agent requirements.txt Dockerfile .dockerignore stage/context/
           (umask 077; : > stage/agent.env)
-          for v in ALERT_RELAY_URL ALERT_TOKEN KASA_SUBNETS KASA_HOSTS CHECK_SECONDS OFFLINE_MINUTES SCAN_MINUTES FORGET_DAYS TIMEZONE AGENT_BUS_PORT APPROVAL_MODE KASA_USERNAME KASA_PASSWORD NOTIFY_URLS AGENT_BUS_TOKEN APPROVAL_NOTIFY_URLS; do
+          for v in ALERT_RELAY_URL ALERT_TOKEN KASA_SUBNETS KASA_HOSTS CHECK_SECONDS OFFLINE_MINUTES SCAN_MINUTES FORGET_DAYS FIRMWARE_HOURS TIMEZONE AGENT_BUS_PORT APPROVAL_MODE KASA_USERNAME KASA_PASSWORD NOTIFY_URLS AGENT_BUS_TOKEN APPROVAL_NOTIFY_URLS; do
             if [ -n "${!v}" ]; then printf '%s=%s\n' "$v" "${!v}" >> stage/agent.env; fi
           done
           publish=""

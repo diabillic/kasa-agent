@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass
 
 from kasa import AuthenticationError, Credentials, Discover, Module
@@ -21,6 +22,7 @@ log = logging.getLogger(__name__)
 
 PROBE_TIMEOUT = 5  # seconds for a discovery answer, and for each status read
 SCAN_PARALLEL = 128  # addresses asked at once during a scan
+FIRMWARE_PARALLEL = 8  # firmware lookups at once: each device asks TP-Link's cloud
 
 
 @dataclass
@@ -35,6 +37,35 @@ class Reading:
     needs_login: bool = False  # a newer device that wouldn't give its status without the TP-Link login
     login_rejected: bool = False  # ... and the login was given but refused
     unsupported: bool = False  # answers discovery, but python-kasa can't read it (e.g. TPAP encryption)
+
+
+@dataclass
+class Update:
+    version: str  # e.g. "1.1.2 Build 241220 Rel.165559"
+    released: str = ""  # YYYY-MM-DD, as TP-Link gives it
+    notes: str = ""
+
+
+@dataclass
+class Firmware:
+    mac: str
+    host: str
+    current: str  # the installed version, e.g. "1.0.11 Build 230908 Rel.160526"
+    update: Update | None = None  # a newer version TP-Link offers for this device
+
+
+def version_key(version: str) -> tuple[int, ...]:
+    """'1.1.2 Build 241220 Rel.165559' -> (1, 1, 2, 241220, 165559), for comparing versions."""
+    return tuple(int(n) for n in re.findall(r"\d+", version or ""))
+
+
+def newest(offers: list, current: str) -> Update | None:
+    """The newest version in a legacy device's firmware list, if it's newer than what's installed."""
+    best = max((o for o in offers if isinstance(o, dict) and o.get("fwVer")), key=lambda o: version_key(o["fwVer"]),
+               default=None)
+    if best is None or version_key(best["fwVer"]) <= version_key(current):
+        return None
+    return Update(str(best["fwVer"]), str(best.get("fwReleaseDate") or ""), str(best.get("fwReleaseLog") or ""))
 
 
 def norm_mac(mac: str) -> str:
@@ -105,6 +136,41 @@ async def probe(host: str, credentials: Credentials | None, timeout: int = PROBE
             pass
 
 
+async def firmware(host: str, credentials: Credentials | None, timeout: int = PROBE_TIMEOUT) -> Firmware | None:
+    """The device's installed firmware and any newer one TP-Link offers (the device asks TP-Link's cloud), or None
+    if it couldn't be asked. Nothing is downloaded or installed."""
+    try:
+        dev = await Discover.discover_single(host, discovery_timeout=timeout, timeout=timeout, credentials=credentials)
+    except Exception:  # noqa: BLE001
+        return None
+    if dev is None:
+        return None
+    try:
+        await asyncio.wait_for(dev.update(), timeout * 2)
+        mac, current = norm_mac(dev.mac), str(_try(lambda: dev.hw_info.get("sw_ver"), "") or "")
+        if Module.Firmware in dev.modules:  # newer (smart) devices
+            info = await asyncio.wait_for(dev.modules[Module.Firmware].check_latest_firmware(), timeout * 4)
+            if info is None:
+                return None
+            update = None
+            if info.update_available and info.version and version_key(info.version) > version_key(current):
+                update = Update(info.version, str(info.release_date or ""), info.release_notes or "")
+            return Firmware(mac, host, current, update)
+        answer = await asyncio.wait_for(dev.protocol.query({"cnCloud": {"get_intl_fw_list": {}}}), timeout * 4)
+        offers = ((answer.get("cnCloud") or {}).get("get_intl_fw_list") or {})
+        if offers.get("err_code", 0) != 0:
+            return None  # e.g. not connected to TP-Link's cloud
+        return Firmware(mac, host, current, newest(offers.get("fw_list") or [], current))
+    except Exception as exc:  # noqa: BLE001: needs a login, timed out, cloud unreachable
+        log.info("Couldn't check the firmware of %s: %s", host, type(exc).__name__)
+        return None
+    finally:
+        try:
+            await dev.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 class Network:
     """The synchronous face the agent uses: each call runs its own event loop."""
 
@@ -129,3 +195,17 @@ class Network:
     def scan(self) -> list[Reading]:
         """Every device on the configured networks."""
         return self.probe(self.hosts)
+
+    async def _firmware(self, hosts: list[str]) -> list[Firmware]:
+        gate = asyncio.Semaphore(FIRMWARE_PARALLEL)
+
+        async def one(host: str) -> Firmware | None:
+            async with gate:
+                return await firmware(host, self.credentials)
+
+        found = await asyncio.gather(*(one(h) for h in hosts))
+        return [f for f in found if f is not None]
+
+    def firmware(self, hosts: list[str]) -> list[Firmware]:
+        """Installed and offered firmware of the devices at these addresses (those that could be asked)."""
+        return asyncio.run(self._firmware(list(dict.fromkeys(hosts)))) if hosts else []

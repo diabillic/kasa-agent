@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 from datetime import datetime
 
 from .bus import BusTool, Runtime, schema
 from .config import Config
-from .devices import Reading
+from .devices import Firmware, Reading
 from .findings import Finding
 from .notice import ICONS, Message, Outbox, Section
 from .state import State
@@ -32,6 +33,18 @@ UNREACHABLE = "Can't reach the Kasa devices"
 NONE_FOUND = "No Kasa devices found"
 LOGIN_REJECTED = "TP-Link rejected the Kasa login"
 MASS_MIN = 3  # this many silent at once, and at least half of them all: it's the network, not the devices
+
+
+def short(version: str) -> str:
+    """'1.1.2 Build 241220 Rel.165559' -> '1.1.2'."""
+    return (version or "?").split(" ")[0]
+
+
+def summary(notes: str, limit: int = 160) -> str:
+    """Release notes in one line: without the boilerplate heading and list numbers."""
+    lines = [re.sub(r"^\s*(\d+[.)]|[-*•])\s*", "", ln).strip() for ln in (notes or "").splitlines()]
+    text = "; ".join(ln.rstrip(".;") for ln in lines if ln and not ln.lower().startswith("modifications and bug fixes"))
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
 def span(seconds: float) -> str:
@@ -256,6 +269,59 @@ class Agent:
                 note="These use TP-Link's newest encryption. Turning on Third-Party Compatibility for them in the Kasa "
                      "app lets this agent read their names and state. They're watched for going offline meanwhile.")])
 
+    # --- Firmware ---
+
+    def firmware_due(self, now: float) -> bool:
+        hours = self.cfg.firmware_hours
+        return bool(hours) and bool(self.run_state.get("baseline")) and \
+            now - float(self.run_state.get("firmware_checked") or 0) >= hours * 3600
+
+    def check_firmware(self, now: float | None = None) -> None:
+        """Ask every readable online device whether TP-Link offers newer firmware; say so once per new version."""
+        now = time.time() if now is None else now
+        self.run_state["firmware_checked"] = now
+        hosts = [d["host"] for d in self.devices.values()
+                 if "missing_since" not in d and not d.get("needs_login") and not d.get("unsupported")]
+        found = self.net.firmware(hosts)
+        with self.lock:
+            self.apply_firmware(found)
+            self.state.save()
+        self.flush()
+
+    def apply_firmware(self, found: list[Firmware]) -> None:
+        fresh = []
+        for f in found:
+            d = self.devices.get(f.mac)
+            if d is None:
+                continue
+            d["firmware"] = f.current
+            if f.update is None:
+                d.pop("update", None)
+                d.pop("update_said", None)
+                continue
+            d["update"] = {"version": f.update.version, "released": f.update.released, "notes": summary(f.update.notes)}
+            if d.get("update_said") != f.update.version:
+                d["update_said"] = f.update.version
+                fresh.append(f.mac)
+        if fresh:
+            self.say_updates(fresh)
+
+    def say_updates(self, macs: list[str]) -> None:
+        groups: dict[tuple, list[str]] = {}
+        for mac in sorted(macs, key=lambda m: self.name(m).lower()):
+            d = self.devices[mac]
+            groups.setdefault((d.get("model"), short(d.get("firmware", "")), d["update"]["version"]), []).append(mac)
+        sections = []
+        for (model, current, new), members in sorted(groups.items(), key=lambda g: str(g[0][0])):
+            u = self.devices[members[0]]["update"]
+            note = ". ".join(p for p in (f"Released {u['released']}" if u.get("released") else "", u.get("notes")) if p)
+            sections.append(Section(f"{model}: {current} → {short(new)}", [self.name(m) for m in members], note=note))
+        sections.append(Section("", ["Install them from the Kasa app, in each device's settings. "
+                                     "This agent doesn't install anything."], bullets=False))
+        title = (f"⬆️ Firmware update for {self.name(macs[0])}" if len(macs) == 1
+                 else f"⬆️ Firmware updates for {len(macs)} Kasa devices")
+        self.say(title, "info", sections)
+
     # --- Running ---
 
     def asked_to_run(self) -> bool:
@@ -274,6 +340,8 @@ class Agent:
         self.flush()
         if self.asked_to_run() or self.due(now):
             self.check(now)
+        if self.firmware_due(now):
+            self.check_firmware(now)
 
     def run(self) -> None:
         from . import health
@@ -301,6 +369,12 @@ class Agent:
                     item.update(on=d.get("is_on"), power_w=d.get("power_w"), wifi_rssi=d.get("rssi"))
                 else:
                     item.update(silent_minutes=round((now - d["last_seen"]) / 60), offline_reported=bool(d.get("alerted")))
+                if d.get("firmware"):
+                    item["firmware"] = short(d["firmware"])
+                if d.get("update"):
+                    item["firmware_update"] = {"version": short(d["update"]["version"]),
+                                               "released": d["update"].get("released") or None,
+                                               "notes": d["update"].get("notes") or None}
                 if d.get("needs_login"):
                     item["note"] = "needs the TP-Link login (KASA_USERNAME/KASA_PASSWORD) for its name and state"
                 elif d.get("unsupported"):
@@ -313,7 +387,7 @@ class Agent:
         # The agent never changes anything, so even a check is read-only.
         return self.runtime.common_tools(check_is_destructive=False) + [
             BusTool("kasa_devices", "Kasa smart plugs, switches and dimmers (TP-Link): each device's name, model, "
-                    "IP, whether it's online, on/off, power in watts where the device measures it, and for offline "
-                    "ones how long they've been silent. From the agent's last check (every minute); agent_run_check "
+                    "IP, whether it's online, on/off, power in watts where the device measures it, installed firmware and "
+                    "any newer one TP-Link offers (checked daily), and for offline ones how long they've been silent. From the agent's last check (every minute); agent_run_check "
                     "checks now. Read-only.", schema(), self.device_list),
         ]

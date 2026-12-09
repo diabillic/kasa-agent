@@ -68,6 +68,7 @@ class Config:
     offline_minutes: int = 5  # silent this long: say it's offline
     scan_minutes: int = 60  # how often the whole network is scanned for new and moved devices
     forget_days: int = 14  # offline this long: stop watching it
+    firmware_hours: int = 24  # how often devices are asked about firmware updates; 0 = never
     timezone: str = "America/New_York"
 
     # Agent bus: MCP endpoint for the assistant
@@ -116,6 +117,7 @@ class Config:
             offline_minutes=_int("OFFLINE_MINUTES", 5, 2, 1440),
             scan_minutes=_int("SCAN_MINUTES", 60, 10, 1440),
             forget_days=_int("FORGET_DAYS", 14, 1, 365),
+            firmware_hours=_int("FIRMWARE_HOURS", 24, 0, 720),
             timezone=zone,
             bus_token=os.environ.get("AGENT_BUS_TOKEN", "").strip(),
             bus_port=_int("AGENT_BUS_PORT", 8765, 1, 65535),

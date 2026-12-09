@@ -17,6 +17,8 @@ notification when one goes offline, and again when it's back:
   a firewall, a power cut), not one per device.
 - **Follows devices around:** devices are known by MAC address. When one stops answering, the agent scans the
   network in case DHCP gave it a new address.
+- **Firmware updates:** once a day it asks each device whether TP-Link offers newer firmware, and says so once
+  per new version, grouped by model. It never installs anything: that's for the Kasa app.
 - **Agent bus (optional):** `kasa_devices` for an MCP client such as an assistant: every device, online or not,
   on or off, and power use for devices that measure it.
 
@@ -53,6 +55,22 @@ only.
 
 A message says once which devices need either. Devices with the same name (three "Ceiling Light"s) get their
 model and MAC end added, so you can tell them apart.
+
+## Firmware updates
+
+Every `FIRMWARE_HOURS` (24), starting right after the first scan, each device that's online and readable is asked
+whether newer firmware is available. The device asks TP-Link's cloud itself, so this works only for devices that
+are connected to it (set up in the Kasa app, with internet access). One message lists every device with an update
+not mentioned before:
+
+> ⬆️ Firmware updates for 8 Kasa devices
+> **HS200: 1.0.11 → 1.1.2**
+> *Released 2026-08-26. Enhanced device security and stability*
+> • Porch Lights
+> • Walkway Lights
+
+A device is mentioned again only for a still newer version. Devices that need the TP-Link login or can't be read
+(see above) are checked once that's sorted out. `kasa_devices` shows each device's firmware and any update.
 
 ## Deployment
 
@@ -104,6 +122,7 @@ This repository contains **no secrets**. Set these under **Settings → Secrets 
 | `OFFLINE_MINUTES` | no | Silence before a device is reported offline (default 5, 2 to 1440). |
 | `SCAN_MINUTES` | no | How often the whole network is scanned (default 60, 10 to 1440). |
 | `FORGET_DAYS` | no | Offline this long and it stops being watched (default 14). |
+| `FIRMWARE_HOURS` | no | How often devices are asked about firmware updates (default 24, 0 turns it off, up to 720). |
 | `TIMEZONE` | no | Times in messages (default `America/New_York`). |
 | `BUS_HOST_PORT` | no | Host port for the agent bus. Empty publishes nothing. |
 | `AGENT_BUS_PORT` | no | The bus port inside the container (default 8765). |
@@ -115,7 +134,7 @@ With `AGENT_BUS_TOKEN` set, `http://<host>:<BUS_HOST_PORT>/mcp` serves these too
 
 | Tool | Returns |
 |---|---|
-| `kasa_devices` | Every device: name, model, IP, MAC, online or how long silent, on/off, watts where measured |
+| `kasa_devices` | Every device: name, model, IP, MAC, online or how long silent, on/off, watts where measured, firmware and any update |
 | `agent_status` | Revision, uptime and open problems (offline devices included) |
 | `agent_run_check` | Checks every device now |
 
