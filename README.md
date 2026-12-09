@@ -18,7 +18,8 @@ notification when one goes offline, and again when it's back:
 - **Follows devices around:** devices are known by MAC address. When one stops answering, the agent scans the
   network in case DHCP gave it a new address.
 - **Firmware updates:** once a day it asks each device whether TP-Link offers newer firmware, and says so once
-  per new version, grouped by model. It never installs anything: that's for the Kasa app.
+  per new version, grouped by model. It never installs anything: that's for the Kasa app. Once you've installed
+  one, it says so within a minute, with the version change and release notes.
 - **Agent bus (optional):** `kasa_devices` for an MCP client such as an assistant: every device, online or not,
   on or off, and power use for devices that measure it.
 
@@ -72,6 +73,18 @@ not mentioned before:
 > *Released 2026-08-26. Enhanced device security and stability*
 > • Porch Lights
 > • Walkway Lights
+
+When a device's installed version goes up (you installed it from the Kasa app), a message follows within a
+minute, at the next check:
+
+> ✅ Firmware updated: Porch Lights
+> **HS200: 1.0.11 → 1.1.2**
+> *Released 2026-08-26. Enhanced device security and stability*
+> Installed from the Kasa app. 7 Kasa devices still have an update waiting.
+
+The release notes are the ones TP-Link gave with the offer; a version installed before the agent saw an offer for
+it says there are none. A device that reboots for longer than `OFFLINE_MINUTES` while updating gets this message
+instead of "Back online".
 
 A device is mentioned again only for a still newer version. Devices the login doesn't open or that can't be read
 (see above) are checked once that's sorted out. `kasa_devices` shows each device's firmware and any update.

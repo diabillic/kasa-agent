@@ -37,6 +37,7 @@ class Reading:
     needs_login: bool = False  # a newer device that wouldn't give its status without the TP-Link login
     login_rejected: bool = False  # ... and the login was given but refused
     unsupported: bool = False  # answers discovery, but python-kasa can't read it (e.g. TPAP encryption)
+    firmware: str = ""  # installed version, e.g. "1.0.11 Build 230908 Rel.160526"; empty when unknown
 
 
 @dataclass
@@ -125,6 +126,7 @@ async def probe(host: str, credentials: Credentials | None, timeout: int = PROBE
         if not reading.needs_login:
             reading.is_on = _try(lambda: bool(dev.is_on))
             reading.rssi = _try(lambda: dev.rssi)
+            reading.firmware = str(_try(lambda: dev.hw_info.get("sw_ver"), "") or "")
             if Module.Energy in _try(lambda: dev.modules, {}):
                 power = _try(lambda: dev.modules[Module.Energy].current_consumption)
                 reading.power_w = None if power is None else round(float(power), 1)

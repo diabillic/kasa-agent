@@ -17,7 +17,7 @@ from datetime import datetime
 
 from .bus import BusTool, Runtime, schema
 from .config import Config
-from .devices import Firmware, Reading
+from .devices import Firmware, Reading, version_key
 from .findings import Finding
 from .notice import ICONS, Message, Outbox, Section
 from .state import State
@@ -159,7 +159,7 @@ class Agent:
             return
         self.clear("none")
         first = not run.get("baseline")
-        new, back = [], []
+        new, back, installed = [], [], []
         for mac, r in by_mac.items():
             d = devices.get(mac)
             if d is None:
@@ -171,6 +171,8 @@ class Agent:
                      needs_login=r.needs_login, unsupported=r.unsupported)
             if r.alias:
                 d["alias"] = r.alias
+            if r.firmware and (change := self.saw_firmware(mac, r.firmware)):
+                installed.append(change)
             d.pop("missing_since", None)
             if d.pop("alerted", False):
                 back.append((mac, silent))
@@ -179,6 +181,10 @@ class Agent:
             self.say_watching(now)
         if new:
             self.say_new(new)
+        if installed:
+            self.say_installed(installed)
+            done = {item[0] for item in installed}
+            back = [(mac, silent) for mac, silent in back if mac not in done]  # the update explains the reboot
         if back:
             self.say_back(back)
         self.offline(now, [mac for mac in devices if mac not in by_mac])
@@ -288,13 +294,51 @@ class Agent:
             self.state.save()
         self.flush()
 
+    def saw_firmware(self, mac: str, version: str) -> tuple | None:
+        """Record a device's installed firmware; (mac, old, new, offer) when it went up since last seen. The offer
+        it settles (the version TP-Link offered, or an older one) is cleared."""
+        d = self.devices[mac]
+        old = d.get("firmware")
+        d["firmware"] = version
+        if not old or version_key(version) <= version_key(old):
+            return None
+        offer = d.get("update")
+        if offer and version_key(version) >= version_key(offer["version"]):
+            d.pop("update", None)
+            d.pop("update_said", None)
+        return mac, old, version, offer
+
+    def say_installed(self, items: list[tuple]) -> None:
+        groups: dict[tuple, list[tuple]] = {}
+        for item in sorted(items, key=lambda i: self.name(i[0]).lower()):
+            mac, old, new, _offer = item
+            groups.setdefault((self.devices[mac].get("model"), short(old), short(new)), []).append(item)
+        sections = []
+        for (model, old, new), members in sorted(groups.items(), key=lambda g: str(g[0][0])):
+            offer = next((o for _m, _old, v, o in members if o and version_key(o["version"]) == version_key(v)), None)
+            if offer:
+                note = ". ".join(p for p in (f"Released {offer['released']}" if offer.get("released") else "",
+                                             offer.get("notes")) if p)
+            else:
+                note = "No release notes: TP-Link hadn't offered this version to the agent before it was installed"
+            sections.append(Section(f"{model}: {old} → {new}", [self.name(m) for m, *_ in members], note=note))
+        waiting = sum(1 for d in self.devices.values() if d.get("update"))
+        sections.append(Section("", ["Installed from the Kasa app."
+                                     + (f" {waiting} Kasa device{'s' if waiting != 1 else ''} still "
+                                        f"{'have' if waiting != 1 else 'has'} an update waiting." if waiting else
+                                        " Every device that was offered an update has it now.")], bullets=False))
+        title = (f"✅ Firmware updated: {self.name(items[0][0])}" if len(items) == 1
+                 else f"✅ Firmware updated on {len(items)} Kasa devices")
+        self.say(title, "ok", sections)
+
     def apply_firmware(self, found: list[Firmware]) -> None:
-        fresh = []
+        fresh, installed = [], []
         for f in found:
             d = self.devices.get(f.mac)
             if d is None:
                 continue
-            d["firmware"] = f.current
+            if f.current and (change := self.saw_firmware(f.mac, f.current)):
+                installed.append(change)
             if f.update is None:
                 d.pop("update", None)
                 d.pop("update_said", None)
@@ -303,6 +347,8 @@ class Agent:
             if d.get("update_said") != f.update.version:
                 d["update_said"] = f.update.version
                 fresh.append(f.mac)
+        if installed:
+            self.say_installed(installed)
         if fresh:
             self.say_updates(fresh)
 
@@ -316,8 +362,8 @@ class Agent:
             u = self.devices[members[0]]["update"]
             note = ". ".join(p for p in (f"Released {u['released']}" if u.get("released") else "", u.get("notes")) if p)
             sections.append(Section(f"{model}: {current} → {short(new)}", [self.name(m) for m in members], note=note))
-        sections.append(Section("", ["Install them from the Kasa app, in each device's settings. "
-                                     "This agent doesn't install anything."], bullets=False))
+        sections.append(Section("", ["Install them from the Kasa app, in each device's settings. This agent doesn't "
+                                     "install anything, but says so here once each one is installed."], bullets=False))
         title = (f"⬆️ Firmware update for {self.name(macs[0])}" if len(macs) == 1
                  else f"⬆️ Firmware updates for {len(macs)} Kasa devices")
         self.say(title, "info", sections)

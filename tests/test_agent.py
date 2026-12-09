@@ -308,10 +308,63 @@ class FirmwareUpdates(Base):
         self.fw(1, None, current=NEW.version)
         self.a.check_firmware(T0 + 2 * MIN)
         self.assertNotIn("update", self.a.devices["AA:BB:CC:DD:EE:01"])
+        self.assertEqual(self.outbox.titles()[1], "✅ Firmware updated: Porch")  # seen by the daily check too
         self.fw(1, Update("1.1.3 Build 250101 Rel.1"), current=NEW.version)
         self.a.check_firmware(T0 + 3 * MIN)
-        self.assertEqual(len(self.outbox.sent), 2)
-        self.assertIn("1.1.2 → 1.1.3", self.outbox.sent[1].markdown())
+        self.assertEqual(len(self.outbox.sent), 3)
+        self.assertIn("1.1.2 → 1.1.3", self.outbox.sent[2].markdown())
+
+    def installed_on(self, n, version, now):
+        r = self.net.readings[f"AA:BB:CC:DD:EE:{n:02X}"]
+        r.firmware = version
+        self.a.check(now)
+
+    def test_an_install_is_seen_within_a_check_with_its_release_notes(self):
+        for n in (1, 2):
+            self.net.readings[f"AA:BB:CC:DD:EE:{n:02X}"].firmware = OLD
+        self.a.check(T0 + MIN)  # first sighting of the installed version: nothing to say
+        self.fw(1, NEW)
+        self.fw(2, NEW)
+        self.a.check_firmware(T0 + MIN)
+        self.outbox.sent.clear()
+        self.installed_on(1, NEW.version, T0 + 2 * MIN)
+        self.assertEqual(self.outbox.titles(), ["✅ Firmware updated: Porch"])
+        text = self.outbox.sent[0].markdown()
+        self.assertIn("**HS200: 1.0.11 → 1.1.2**", text)
+        self.assertIn("*Released 2026-08-26. Enhanced device security and stability*", text)
+        self.assertIn("Installed from the Kasa app. 1 Kasa device still has an update waiting.", text)
+        self.assertNotIn("update", self.a.devices["AA:BB:CC:DD:EE:01"])
+        self.installed_on(1, NEW.version, T0 + 3 * MIN)
+        self.assertEqual(len(self.outbox.sent), 1)
+        self.installed_on(2, NEW.version, T0 + 4 * MIN)
+        self.assertIn("Every device that was offered an update has it now.", self.outbox.sent[1].markdown())
+
+    def test_an_unoffered_version_says_there_are_no_notes(self):
+        self.net.readings["AA:BB:CC:DD:EE:03"].firmware = "1.0.21 Build 231129 Rel.171238"
+        self.a.check(T0 + MIN)
+        self.installed_on(3, "1.1.1 Build 250908 Rel.112945", T0 + 2 * MIN)
+        self.assertEqual(self.outbox.titles(), ["✅ Firmware updated: Lamp"])
+        self.assertIn("**KP115: 1.0.21 → 1.1.1**", self.outbox.sent[0].markdown())
+        self.assertIn("No release notes", self.outbox.sent[0].markdown())
+
+    def test_the_update_replaces_back_online_after_a_long_reboot(self):
+        porch = self.net.readings["AA:BB:CC:DD:EE:01"]
+        porch.firmware = OLD
+        self.a.check(T0 + MIN)
+        del self.net.readings[porch.mac]
+        self.a.check(T0 + 7 * MIN)
+        self.assertEqual(self.outbox.titles(), ["🔌 Offline: Porch"])
+        porch.firmware = NEW.version
+        self.net.readings[porch.mac] = porch
+        self.a.check(T0 + 9 * MIN)
+        self.assertEqual(self.outbox.titles()[1:], ["✅ Firmware updated: Porch"])
+
+    def test_a_downgrade_or_same_version_says_nothing(self):
+        self.net.readings["AA:BB:CC:DD:EE:01"].firmware = NEW.version
+        self.a.check(T0 + MIN)
+        self.installed_on(1, OLD, T0 + 2 * MIN)
+        self.installed_on(1, OLD, T0 + 3 * MIN)
+        self.assertEqual(self.outbox.titles(), [])
 
     def test_checked_every_firmware_hours_after_the_first_scan(self):
         self.a.tick(T0 + 1)
