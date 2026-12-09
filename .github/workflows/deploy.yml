@@ -69,7 +69,9 @@ jobs:
           APPROVAL_NOTIFY_URLS: ${{ secrets.APPROVAL_NOTIFY_URLS }}
         run: |
           [ -n "$KASA_SUBNETS$KASA_HOSTS" ] || { echo "::error::repo variable KASA_SUBNETS is required"; exit 1; }
-          [ -n "$NOTIFY_URLS" ] || { echo "::error::secret NOTIFY_URLS is required"; exit 1; }
+          for v in NOTIFY_URLS KASA_USERNAME KASA_PASSWORD; do
+            [ -n "${!v}" ] || { echo "::error::secret $v is required"; exit 1; }
+          done
           case "${PRIORITY:-high}" in high|low) ;; *) echo "::error::PRIORITY must be high or low"; exit 1;; esac
           mkdir -p stage/context
           cp -r kasa_agent requirements.txt Dockerfile .dockerignore stage/context/

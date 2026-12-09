@@ -44,16 +44,20 @@ applies to new connections, or replies to the agent are dropped too and every de
 UniFi's zone-based firewall that means setting the block policy's connection state to *New* and *Invalid*
 only.
 
-### Names, the TP-Link login and newer devices
+### The TP-Link login (required)
 
-- **Older devices** (most HS, KP, EP and KS models) give their name and status to anyone on the network.
-- **Newer devices and firmware** (KLAP) only give their name and on/off state to the Kasa app's login. Set
-  `KASA_USERNAME` and `KASA_PASSWORD` to your TP-Link ID. Without them they're still watched for going offline,
-  named by model and the end of their MAC.
+Set `KASA_USERNAME` and `KASA_PASSWORD` to your TP-Link ID: the email and password you sign in to the Kasa app
+with. Both are required, and both are case-sensitive. The agent doesn't sign in to TP-Link's cloud with them:
+newer devices check the login themselves before they answer on the local network.
+
+- **Older devices** (most HS, KP, EP and KS models) give their name, status and firmware to anyone on the network.
+- **Newer devices and firmware** (KLAP) only answer to the Kasa app's login. With a wrong login they're still
+  watched for going offline, named by model and the end of their MAC, and you get a "TP-Link rejected the Kasa
+  login" message.
 - **The newest devices** (TPAP encryption, such as some KS205 dimmers) can't be read at all unless
   *Third-Party Compatibility* is turned on for them in the Kasa app. They're still watched for going offline.
 
-A message says once which devices need either. Devices with the same name (three "Ceiling Light"s) get their
+A message says once which devices can't be read. Devices with the same name (three "Ceiling Light"s) get their
 model and MAC end added, so you can tell them apart.
 
 ## Firmware updates
@@ -69,7 +73,7 @@ not mentioned before:
 > • Porch Lights
 > • Walkway Lights
 
-A device is mentioned again only for a still newer version. Devices that need the TP-Link login or can't be read
+A device is mentioned again only for a still newer version. Devices the login doesn't open or that can't be read
 (see above) are checked once that's sorted out. `kasa_devices` shows each device's firmware and any update.
 
 ## Deployment
@@ -82,7 +86,8 @@ To see what it finds without sending anything:
 
 ```bash
 pip install -r requirements.txt
-KASA_SUBNETS=192.168.20.0/24 NOTIFY_URLS=json://localhost python -m kasa_agent check
+KASA_SUBNETS=192.168.20.0/24 NOTIFY_URLS=json://localhost KASA_USERNAME=you@example.com KASA_PASSWORD='...' \
+  python -m kasa_agent check
 ```
 
 To run it locally, copy `.env.example` to `.env`, fill it in, add `STATE_DIR=./data`, then
@@ -104,8 +109,8 @@ This repository contains **no secrets**. Set these under **Settings → Secrets 
 | Name | Required | Expected value |
 |---|---|---|
 | `NOTIFY_URLS` | **yes** | Apprise URLs or Discord webhook URLs, comma separated. |
-| `KASA_USERNAME` | no | Your TP-Link ID (the Kasa app's email). Set both for the names of newer devices. |
-| `KASA_PASSWORD` | no | Its password. |
+| `KASA_USERNAME` | **yes** | Your TP-Link ID: the email you sign in to the Kasa app with. See [The TP-Link login](#the-tp-link-login-required). |
+| `KASA_PASSWORD` | **yes** | That account's password. |
 | `AGENT_BUS_TOKEN` | no | A long random token (`openssl rand -base64 32`). Turns on the agent bus. |
 | `APPROVAL_NOTIFY_URLS` | no | Where the bus sends approval codes. The agent has no actions yet, so it's unused. |
 | `ALERT_TOKEN` | no | Token for the alert relay in `ALERT_RELAY_URL`. |
@@ -143,5 +148,5 @@ With `AGENT_BUS_TOKEN` set, `http://<host>:<BUS_HOST_PORT>/mcp` serves these too
 - **"No Kasa devices found" or "Can't reach the Kasa devices":** run `python -m kasa_agent check` in the
   container (`docker exec kasa-agent python -m kasa_agent check`). If nothing answers, see [Firewall](#firewall).
 - **"TP-Link rejected the Kasa login":** check `KASA_USERNAME` and `KASA_PASSWORD`; both are case-sensitive.
-- **A device shows by model and MAC instead of its name:** it needs the TP-Link login or Third-Party
+- **A device shows by model and MAC instead of its name:** the TP-Link login was rejected, or it needs Third-Party
   Compatibility, as above.

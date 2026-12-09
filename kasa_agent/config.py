@@ -59,8 +59,7 @@ class Config:
     hosts: list[str]  # every address a scan tries (KASA_SUBNETS + KASA_HOSTS)
     notify_urls: list[str]
 
-    # The TP-Link (Kasa app) login. Only newer devices need it, and only for their names and on/off state:
-    # without it they're still watched, by model.
+    # The TP-Link (Kasa app) login: newer devices only answer to it. A wrong one still leaves them watched, by model.
     username: str = ""
     password: str = ""
 
@@ -101,8 +100,8 @@ class Config:
             raise SystemExit("NOTIFY_URLS is required")
         username = os.environ.get("KASA_USERNAME", "").strip()
         password = os.environ.get("KASA_PASSWORD", "")
-        if bool(username) != bool(password):
-            raise SystemExit("KASA_USERNAME and KASA_PASSWORD go together: set both or neither")
+        if not username or not password:
+            raise SystemExit("KASA_USERNAME and KASA_PASSWORD are required: the TP-Link ID you sign in to the Kasa app with")
         zone = os.environ.get("TIMEZONE", "").strip() or "America/New_York"
         try:
             ZoneInfo(zone)

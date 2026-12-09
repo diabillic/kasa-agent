@@ -378,17 +378,16 @@ class Settings(unittest.TestCase):
             scan_hosts([], ["1.1.1.1"])
 
     def test_from_env(self):
-        env = {"KASA_SUBNETS": "192.168.20.0/24", "NOTIFY_URLS": "json://x"}
+        env = {"KASA_SUBNETS": "192.168.20.0/24", "NOTIFY_URLS": "json://x", "KASA_USERNAME": "me@example.com",
+               "KASA_PASSWORD": "pw"}
         with mock.patch.dict(os.environ, env, clear=True):
             cfg = Config.from_env()
-        self.assertEqual((len(cfg.hosts), cfg.check_seconds, cfg.offline_minutes, cfg.username), (254, 60, 5, ""))
-        for missing in ("KASA_SUBNETS", "NOTIFY_URLS"):
+        self.assertEqual((len(cfg.hosts), cfg.check_seconds, cfg.offline_minutes, cfg.username),
+                         (254, 60, 5, "me@example.com"))
+        for missing in ("KASA_SUBNETS", "NOTIFY_URLS", "KASA_USERNAME", "KASA_PASSWORD"):
             with mock.patch.dict(os.environ, {k: v for k, v in env.items() if k != missing}, clear=True):
                 with self.assertRaises(SystemExit):
                     Config.from_env()
-        with mock.patch.dict(os.environ, {**env, "KASA_USERNAME": "me"}, clear=True):
-            with self.assertRaises(SystemExit):
-                Config.from_env()
 
 
 if __name__ == "__main__":
