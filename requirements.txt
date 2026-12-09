@@ -1,0 +1,4 @@
+apprise==2.0.1
+python-kasa==0.13.0
+requests==2.34.2
+tzdata==2026.6
