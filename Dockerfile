@@ -1,9 +1,9 @@
-# Build: docker build --pull --build-arg PATCHED_AT=$(date +%s) --build-arg REVISION=$(git rev-parse HEAD) -t kasa-agent .
-# Run:   docker run -d --name kasa-agent --restart unless-stopped \
+# Build: docker build --pull --build-arg PATCHED_AT=$(date +%s) --build-arg REVISION=$(git rev-parse HEAD) -t kasa .
+# Run:   docker run -d --name kasa --restart unless-stopped \
 #     --env-file agent.env \
-#     -v kasa-agent-data:/var/lib/kasa-agent \
+#     -v kasa-data:/var/lib/kasa \
 #     -p 8765:8765 \
-#     kasa-agent
+#     kasa
 #
 # agent.env holds the settings in .env.example (the deploy workflow renders it from repo variables and secrets).
 
@@ -21,20 +21,20 @@ RUN echo "Patching the base OS ($PATCHED_AT)" \
  && ln -snf "/usr/share/zoneinfo/$TZ" /etc/localtime && echo "$TZ" > /etc/timezone \
  && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-RUN groupadd --system kasa-agent \
- && useradd --system --gid kasa-agent --home-dir /var/lib/kasa-agent --shell /usr/sbin/nologin kasa-agent \
- && install -d -o kasa-agent -g kasa-agent /var/lib/kasa-agent
+RUN groupadd --system kasa \
+ && useradd --system --gid kasa --home-dir /var/lib/kasa --shell /usr/sbin/nologin kasa \
+ && install -d -o kasa -g kasa /var/lib/kasa
 
-WORKDIR /opt/kasa-agent/app
+WORKDIR /opt/kasa/app
 COPY requirements.txt ./
 RUN pip install -r requirements.txt
-COPY kasa_agent/ ./kasa_agent/
+COPY kasa_watch/ ./kasa_watch/
 ARG REVISION=unknown
 RUN echo "$REVISION" > REVISION
 
-USER kasa-agent
-VOLUME ["/var/lib/kasa-agent"]
+USER kasa
+VOLUME ["/var/lib/kasa"]
 EXPOSE 8765
 HEALTHCHECK --interval=60s --timeout=15s --start-period=2m --retries=5 \
-  CMD ["python", "-m", "kasa_agent.health"]
-CMD ["python", "-m", "kasa_agent"]
+  CMD ["python", "-m", "kasa_watch.health"]
+CMD ["python", "-m", "kasa_watch"]

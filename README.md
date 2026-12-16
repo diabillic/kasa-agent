@@ -1,4 +1,4 @@
-# kasa-agent
+# kasa
 
 Watches TP-Link [Kasa](https://www.kasasmart.com) smart plugs, switches and dimmers on your network and sends a
 notification when one goes offline, and again when it's back:
@@ -93,18 +93,18 @@ A device is mentioned again only for a still newer version. Devices the login do
 
 Every push to `main` runs the tests. The deploy job then sends the build context and a rendered
 `agent.env` to the Docker host, where the root-owned `agent-deploy` builds the image and replaces the
-container, and rolls back if the new one doesn't stay up. Saved state is in the `kasa-agent-data` volume.
+container, and rolls back if the new one doesn't stay up. Saved state is in the `kasa-data` volume.
 
 To see what it finds without sending anything:
 
 ```bash
 pip install -r requirements.txt
 KASA_SUBNETS=192.168.20.0/24 NOTIFY_URLS=json://localhost KASA_USERNAME=you@example.com KASA_PASSWORD='...' \
-  python -m kasa_agent check
+  python -m kasa_watch check
 ```
 
 To run it locally, copy `.env.example` to `.env`, fill it in, add `STATE_DIR=./data`, then
-`set -a; . ./.env; set +a; python -m kasa_agent`. `touch ./data/run-now` checks at once.
+`set -a; . ./.env; set +a; python -m kasa_watch`. `touch ./data/run-now` checks at once.
 
 ### Self-hosted runners and public repositories
 
@@ -158,8 +158,8 @@ With `AGENT_BUS_TOKEN` set, `http://<host>:<BUS_HOST_PORT>/mcp` serves these too
 
 ## Troubleshooting
 
-- **"No Kasa devices found" or "Can't reach the Kasa devices":** run `python -m kasa_agent check` in the
-  container (`docker exec kasa-agent python -m kasa_agent check`). If nothing answers, see [Firewall](#firewall).
+- **"No Kasa devices found" or "Can't reach the Kasa devices":** run `python -m kasa_watch check` in the
+  container (`docker exec kasa python -m kasa_watch check`). If nothing answers, see [Firewall](#firewall).
 - **"TP-Link rejected the Kasa login":** check `KASA_USERNAME` and `KASA_PASSWORD`; both are case-sensitive.
 - **A device shows by model and MAC instead of its name:** the TP-Link login was rejected, or it needs Third-Party
   Compatibility, as above.

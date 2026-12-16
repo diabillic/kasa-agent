@@ -22,7 +22,7 @@ from .findings import Finding
 from .notice import ICONS, Message, Outbox, Section
 from .state import State
 
-log = logging.getLogger("kasa_agent")
+log = logging.getLogger("kasa_watch")
 
 TICK = 5
 LOOP_WITHIN = 600  # a scan of a large network takes about a minute

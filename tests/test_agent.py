@@ -3,11 +3,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-from kasa_agent import agent as agent_mod
-from kasa_agent.agent import Agent, short, span, summary
-from kasa_agent.config import Config, scan_hosts
-from kasa_agent.devices import Firmware, Reading, Update, _identity, newest, norm_mac, version_key
-from kasa_agent.state import State
+from kasa_watch import agent as agent_mod
+from kasa_watch.agent import Agent, short, span, summary
+from kasa_watch.config import Config, scan_hosts
+from kasa_watch.devices import Firmware, Reading, Update, _identity, newest, norm_mac, version_key
+from kasa_watch.state import State
 
 T0 = 1_800_000_000.0
 MIN = 60
@@ -445,3 +445,17 @@ class Settings(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_notice_agent_name_env_override(monkeypatch):
+    import importlib
+    import kasa_watch.notice as n
+    monkeypatch.setenv("AGENT_NAME", "kasa")
+    assert importlib.reload(n).AGENT_NAME == "kasa"
+    monkeypatch.delenv("AGENT_NAME")
+    assert importlib.reload(n).AGENT_NAME == "kasa-watch"
+
+
+def test_notice_sensi_icon_uses_renamed_repo():
+    import kasa_watch.notice as n
+    assert n.SERVICES["sensi"] == "https://cdn.jsdelivr.net/gh/diabillic/sensi@main/assets/sensi.png"

@@ -1,5 +1,5 @@
 *
 !requirements.txt
-!kasa_agent/
+!kasa_watch/
 **/__pycache__
 **/*.pyc

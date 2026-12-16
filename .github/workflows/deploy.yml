@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: deploy-kasa-agent
+  group: deploy-kasa
   cancel-in-progress: false
 
 jobs:
@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Build the image
-        run: docker build --pull --build-arg PATCHED_AT="$(date -u +%s)" --build-arg REVISION="$GITHUB_SHA" -t kasa-agent:ci .
+        run: docker build --pull --build-arg PATCHED_AT="$(date -u +%s)" --build-arg REVISION="$GITHUB_SHA" -t kasa:ci .
 
   # Deploys only from main, never for pull requests, and only once AGENT_HOST is configured
   # (see README: Secrets and variables), so a fresh clone doesn't queue jobs for a missing runner.
@@ -40,7 +40,7 @@ jobs:
     runs-on: [self-hosted, proxmox]
     env:
       AGENT_HOST: ${{ vars.AGENT_HOST }}
-      AGENT_NAME: kasa-agent
+      AGENT_NAME: kasa
       DEPLOY_TARGET: ${{ vars.DEPLOY_TARGET || 'lxc' }}
       BUS_HOST_PORT: ${{ vars.BUS_HOST_PORT }}
     steps:
@@ -71,9 +71,9 @@ jobs:
             [ -n "${!v}" ] || { echo "::error::secret $v is required"; exit 1; }
           done
           mkdir -p stage/context
-          cp -r kasa_agent requirements.txt Dockerfile .dockerignore stage/context/
+          cp -r kasa_watch requirements.txt Dockerfile .dockerignore stage/context/
           (umask 077; : > stage/agent.env)
-          for v in ALERT_RELAY_URL ALERT_TOKEN KASA_SUBNETS KASA_HOSTS CHECK_SECONDS OFFLINE_MINUTES SCAN_MINUTES FORGET_DAYS FIRMWARE_HOURS TIMEZONE AGENT_BUS_PORT APPROVAL_MODE KASA_USERNAME KASA_PASSWORD NOTIFY_URLS AGENT_BUS_TOKEN APPROVAL_NOTIFY_URLS; do
+          for v in ALERT_RELAY_URL ALERT_TOKEN KASA_SUBNETS KASA_HOSTS CHECK_SECONDS OFFLINE_MINUTES SCAN_MINUTES FORGET_DAYS FIRMWARE_HOURS TIMEZONE AGENT_BUS_PORT APPROVAL_MODE KASA_USERNAME KASA_PASSWORD NOTIFY_URLS AGENT_BUS_TOKEN APPROVAL_NOTIFY_URLS AGENT_NAME; do
             if [ -n "${!v}" ]; then printf '%s=%s\n' "$v" "${!v}" >> stage/agent.env; fi
           done
           publish=""
